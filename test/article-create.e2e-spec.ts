@@ -25,6 +25,7 @@ import {
 import { Article } from '../src/articles/entities/article.entity.js';
 import { Tag } from '../src/articles/entities/tag.entity.js';
 import { ArticleTag } from '../src/articles/entities/article-tag.entity.js';
+import { JSON_BODY_LIMIT_BYTES } from '../src/config/body-parser.js';
 
 describe('Article Create E2E', () => {
 
@@ -105,6 +106,54 @@ describe('Article Create E2E', () => {
             .set('Authorization', 'Bearer invalid.token')
             .send(payload)
             .expect(401);
+    });
+
+    it('creates a 100,000-character Vietnamese body and preserves it in MySQL', async () => {
+        const author = await registerAuthor();
+        const payload = makePayload([]);
+        payload.article.body = 'ệ'.repeat(100_000);
+        expect(Buffer.byteLength(JSON.stringify(payload), 'utf8')).toBeGreaterThan(100 * 1024);
+
+        const response = await createArticle(author.authorization, payload);
+        expect(response.body.article.body).toBe(payload.article.body);
+        const saved = await context().db.getRepository(Article).findOneByOrFail({ authorId: author.userId });
+        expect(saved.body).toBe(payload.article.body);
+    });
+
+    it('rejects a body over the DTO limit that still fits the JSON parser', async () => {
+        const author = await registerAuthor();
+        const payload = makePayload([]);
+        payload.article.body = 'ệ'.repeat(100_001);
+        expect(Buffer.byteLength(JSON.stringify(payload), 'utf8')).toBeLessThan(JSON_BODY_LIMIT_BYTES);
+
+        const response = await request(context().server).post('/api/articles')
+            .set('Authorization', author.authorization).send(payload).expect(400);
+        expect(response.body.message).toEqual(['article.body must be shorter than or equal to 100000 characters']);
+        expect(await context().db.getRepository(Article).existsBy({ authorId: author.userId })).toBe(false);
+    });
+
+    it('rejects a JSON request one byte over the parser limit', async () => {
+        const author = await registerAuthor();
+        const payload = makePayload([]);
+        payload.article.body = '';
+        const overhead = Buffer.byteLength(JSON.stringify(payload), 'utf8');
+        payload.article.body = 'a'.repeat(JSON_BODY_LIMIT_BYTES + 1 - overhead);
+
+        await request(context().server).post('/api/articles')
+            .set('Authorization', author.authorization).send(payload).expect(413);
+        expect(await context().db.getRepository(Article).existsBy({ authorId: author.userId })).toBe(false);
+    });
+
+    it('returns a fixed HTTP 400 for malformed article JSON', async () => {
+        const author = await registerAuthor();
+        const response = await request(context().server).post('/api/articles')
+            .set('Authorization', author.authorization).type('json')
+            .send('{"article":{"body":SYNTHETIC_PARSE_MARKER}}').expect(400);
+
+        expect(response.body).toEqual({
+            statusCode: 400, message: 'Invalid JSON payload', error: 'Bad Request',
+        });
+        expect(await context().db.getRepository(Article).existsBy({ authorId: author.userId })).toBe(false);
     });
 
     it('rejects malformed create input without persisting an article', async () => {

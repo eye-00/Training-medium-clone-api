@@ -128,42 +128,39 @@ function createTestContext() {
 }
 
 describe('AvatarService.uploadAvatar', () => {
-    it('logs a safe filesystem code without the raw cleanup error', async () => {
+    it('logs the filesystem reason without the absolute cleanup path', async () => {
         const logger = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
         try {
             const context = createTestContext();
             const original = new Error('synthetic transaction failure');
             context.transaction.mockRejectedValue(original);
             context.deleteAvatar.mockRejectedValue(Object.assign(
-                new Error('SYNTHETIC_PRIVATE_PATH_MARKER'), { code: 'EACCES' },
+                new Error(`EACCES: permission denied, unlink 'D:\\private avatars\\${NEW_KEY}'`), { code: 'EACCES' },
             ));
 
             await expect(context.service.uploadAvatar(USER_ID, file)).rejects.toBe(original);
-            expect(logger).toHaveBeenCalledOnce();
-            const output = JSON.stringify(logger.mock.calls);
-            expect(output).toContain('EACCES');
-            expect(output).not.toContain('SYNTHETIC_PRIVATE_PATH_MARKER');
-            expect(output).not.toContain(NEW_KEY);
+            expect(logger).toHaveBeenCalledExactlyOnceWith(
+                'Avatar file cleanup failed: EACCES: permission denied, unlink [redacted path]',
+            );
         } finally {
             logger.mockRestore();
         }
     });
 
-    it('does not log an unrecognized cleanup error code or text', async () => {
+    it('logs an unknown cleanup reason with the storage key and secret redacted', async () => {
         const logger = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
         try {
             const context = createTestContext();
             const original = new Error('synthetic transaction failure');
             context.transaction.mockRejectedValue(original);
             context.deleteAvatar.mockRejectedValue(Object.assign(
-                new Error('SYNTHETIC_PRIVATE_ERROR_MARKER'), { code: 'SYNTHETIC_UNTRUSTED_CODE' },
+                new Error(`Storage unavailable for ${NEW_KEY}, secret=demo-value`), { code: 'SYNTHETIC_UNTRUSTED_CODE' },
             ));
 
             await expect(context.service.uploadAvatar(USER_ID, file)).rejects.toBe(original);
-            const output = JSON.stringify(logger.mock.calls);
-            expect(output).not.toContain('SYNTHETIC_PRIVATE_ERROR_MARKER');
-            expect(output).not.toContain('SYNTHETIC_UNTRUSTED_CODE');
-            expect(output).not.toContain(NEW_KEY);
+            expect(logger).toHaveBeenCalledExactlyOnceWith(
+                'Avatar file cleanup failed: Storage unavailable for [redacted key], secret=[redacted]',
+            );
         } finally {
             logger.mockRestore();
         }

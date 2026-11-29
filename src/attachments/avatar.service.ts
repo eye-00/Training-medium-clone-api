@@ -4,7 +4,7 @@ import {
     NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { safeSystemErrorCode } from '../logging/safe-system-error.js';
+import { safeSystemErrorDetails } from '../logging/safe-system-error.js';
 import { DataSource } from 'typeorm';
 
 import { User } from '../users/entities/user.entity.js';
@@ -258,9 +258,9 @@ export class AvatarService {
         try {
             await this.storage.deleteAvatar(storageKey);
         } catch (error: unknown) {
-            const code = safeSystemErrorCode(error);
-            this.logger.error(code
-                ? `Avatar file cleanup failed (${code})`
+            const details = safeSystemErrorDetails(error, storageKey);
+            this.logger.error(details
+                ? `Avatar file cleanup failed: ${details}`
                 : 'Avatar file cleanup failed');
         }
     }

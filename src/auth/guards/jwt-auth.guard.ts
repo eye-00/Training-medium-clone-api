@@ -53,9 +53,7 @@ export class JwtAuthGuard implements CanActivate {
             ? /^Bearer +([^\s]+)$/i.exec(authorization)
             : null;
 
-        const token = match && match[0] === authorization
-            ? match[1]
-            : undefined;
+        const token = match?.[1];
 
         if (!token) {
             throw new UnauthorizedException(

@@ -12,7 +12,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { IsString } from 'class-validator';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { configureBodyParser } from './body-parser.js';
+import { configureBodyParser, JSON_BODY_LIMIT_BYTES } from './body-parser.js';
 
 class PayloadDto {
     @IsString()
@@ -84,8 +84,8 @@ describe('JSON parser HTTP error handling', () => {
 
     it('preserves 413 for an oversized JSON body', async () => {
         const overhead = Buffer.byteLength(JSON.stringify({ value: '' }), 'utf8');
-        const payload = { value: 'a'.repeat(102401 - overhead) };
-        expect(Buffer.byteLength(JSON.stringify(payload), 'utf8')).toBe(102401);
+        const payload = { value: 'a'.repeat(JSON_BODY_LIMIT_BYTES + 1 - overhead) };
+        expect(Buffer.byteLength(JSON.stringify(payload), 'utf8')).toBe(JSON_BODY_LIMIT_BYTES + 1);
         const response = await request(app.getHttpServer())
             .post('/api/parser-probe/echo')
             .send(payload);
@@ -117,5 +117,12 @@ describe('JSON parser HTTP error handling', () => {
             .type('form').send({ value: 'form' });
         expect(form.status).toBe(200);
         expect(form.body).toEqual({ value: 'form' });
+    });
+
+    it('preserves the 100 KiB limit for URL-encoded bodies', async () => {
+        const response = await request(app.getHttpServer()).post('/api/parser-probe/echo')
+            .type('form').send('value=' + 'a'.repeat(102401 - 'value='.length));
+        expect(response.status).toBe(413);
+        expect(echoHandler).not.toHaveBeenCalled();
     });
 });

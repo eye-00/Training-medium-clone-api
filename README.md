@@ -27,15 +27,20 @@
 
 ## Request size limits
 
-JSON and URL-encoded request bodies are limited to 100 KiB (102,400 bytes)
-by the body parser. A larger body receives HTTP 413 before DTO validation.
-The limit applies to the whole request body read by the parser, including JSON
-syntax and other fields; UTF-8 characters can require multiple bytes.
+JSON requests have a 2 MiB (2,097,152 bytes) limit. URL-encoded requests
+have a 100 KiB (102,400 bytes) limit. Both limits apply to the entire body.
+Larger requests receive HTTP 413 before DTO validation.
 
-Article `body` has a separate DTO limit of 100,000 characters after trimming.
-Meeting that field limit does not guarantee the whole request fits within
-100 KiB. Multipart avatar uploads use separate limits: one file of at most
-2 MiB, with additional image validation.
+Article `body` accepts up to 100,000 characters after trimming.
+In compact JSON with trimmed field values and literal property names, an
+escaped supplementary character takes up to 12 bytes. For `body` and
+`description`, the length validator can count a supplementary character
+plus a variation selector as one character, at up to 18 bytes when escaped.
+The upper bound with all fields present is 1,833,153 bytes
+(`(100,000 + 1,000) × 18 + (255 + 10 × 100) × 12 + 93`).
+JSON formatting and whitespace before trimming also count toward the HTTP limit.
+Multipart avatar uploads allow one file of up to 2 MiB with additional image
+validation.
 
 ## Project setup
 

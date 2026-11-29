@@ -52,7 +52,8 @@ describe('OptionalJwtAuthGuard', () => {
         expect(request).not.toHaveProperty('auth');
     });
 
-    it.each(['', 'Basic abc', 'Bearer\ttoken'])(
+    it.each(['', 'Basic abc', 'Bearer\ttoken', 'Bearer token ', 'Bearer token\n',
+        'Bearer token\r', 'Bearer token\r\n', 'Bearer token\u2028', 'Bearer token\u2029'])(
         'rejects a supplied malformed header %j',
         async (header) => {
             const { guard, context, request, verifyAsync, isTokenRevoked } =

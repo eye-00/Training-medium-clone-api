@@ -79,6 +79,7 @@ describe('Article storage validation E2E', () => {
         expect(before).toBe(1);
         const rejected = await create(user.authorization, tooLong, []);
         expect(rejected.status).toBe(400);
+        expect(rejected.body.message).toEqual(['article.title must contain at most 255 Unicode code points']);
         expect(await articles.countBy({ authorId: user.id })).toBe(before);
     }, 30000);
 
@@ -102,6 +103,9 @@ describe('Article storage validation E2E', () => {
         const before = await context().db.getRepository(Article).countBy({ authorId: user.id });
         const rejected = await create(user.authorization, 'Invalid tag', [invalid]);
         expect(rejected.status).toBe(400);
+        expect(rejected.body.message).toEqual([
+            'article.tagList values must contain at most 100 Unicode code points after normalization',
+        ]);
         expect(await context().db.getRepository(Article).countBy({ authorId: user.id })).toBe(before);
         expect(await tags.existsBy({ name: invalid })).toBe(false);
     }, 30000);
@@ -150,9 +154,20 @@ describe('Article storage validation E2E', () => {
 
         const payload = { article: { body: 'Must not be saved', tagList: [newTag, invalid] } };
         await request(context().server).put(`/api/articles/${slug}`)
-            .set('Authorization', outsider.authorization).send(payload).expect(403);
-        await request(context().server).put(`/api/articles/${slug}`)
+            .send(payload).expect(401);
+        const outsiderRejected = await request(context().server).put(`/api/articles/${slug}`)
+            .set('Authorization', outsider.authorization).send(payload).expect(400);
+        const ownerRejected = await request(context().server).put(`/api/articles/${slug}`)
             .set('Authorization', owner.authorization).send(payload).expect(400);
+        expect(outsiderRejected.body.message).toEqual(ownerRejected.body.message);
+        expect(ownerRejected.body.message).toEqual([
+            'article.tagList values must contain at most 100 Unicode code points after normalization',
+        ]);
+        const validUpdate = { article: { body: 'Must not be saved', tagList: [newTag] } };
+        await request(context().server).put(`/api/articles/${slug}`)
+            .set('Authorization', outsider.authorization).send(validUpdate).expect(403);
+        await request(context().server).put('/api/articles/missing-storage-article')
+            .set('Authorization', owner.authorization).send(validUpdate).expect(404);
         expect(await articles.findOneByOrFail({ id: saved.id })).toEqual(saved);
         expect(await links.findBy({ articleId: saved.id })).toEqual(beforeLinks);
         expect(await tags.existsBy({ name: invalidName })).toBe(false);

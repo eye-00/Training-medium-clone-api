@@ -20,6 +20,7 @@ import { ArticleFavorite } from './entities/article-favorite.entity.js';
 import type { ListArticlesQueryDto } from './dto/list-articles-query.dto.js';
 import type { FeedArticlesQueryDto } from './dto/feed-articles-query.dto.js';
 import type { TagsResponseDto } from './dto/tags-response.dto.js';
+import { normalizeTagName } from './normalize-tag-name.js';
 
 import type {
     ArticleListItemDto,
@@ -41,12 +42,6 @@ function generateSlug(title: string, id: string): string {
     return `${base || 'article'}-${id}`;
 }
 
-function assertTitleFitsStorage(title: string): void {
-    if (Array.from(title).length > 255) {
-        throw new BadRequestException('Article title must not exceed 255 characters');
-    }
-}
-
 @Injectable()
 export class ArticlesService {
     constructor(
@@ -58,7 +53,6 @@ export class ArticlesService {
         dto: CreateArticleDto,
     ): Promise<ArticleResponseDto> {
         const input = dto.article;
-        assertTitleFitsStorage(input.title);
         const tagNames = this.normalizeTagNames(input.tagList ?? []);
         const articleId = randomUUID();
         const slug = generateSlug(input.title, articleId);
@@ -233,9 +227,6 @@ export class ArticlesService {
                         );
                     }
 
-                    if (input.title !== undefined) {
-                        assertTitleFitsStorage(input.title);
-                    }
                     const tagNames = rawTagNames === undefined
                         ? undefined
                         : this.normalizeTagNames(rawTagNames);
@@ -670,11 +661,7 @@ export class ArticlesService {
     private normalizeTagNames(
         rawTagNames: string[],
     ): string[] {
-        const normalized = rawTagNames.map((name) => name.trim().toLowerCase());
-        if (normalized.some((name) => Array.from(name).length > 100)) {
-            throw new BadRequestException('Article tag must not exceed 100 characters after normalization');
-        }
-        return [...new Set(normalized)].sort();
+        return [...new Set(rawTagNames.map(normalizeTagName))].sort();
     }
 
     private async replaceArticleTags(

@@ -128,6 +128,10 @@ describe('JwtAuthGuard', () => {
         ' Bearer valid.jwt.token',
         'Bearer valid.jwt.token trailing',
         'Bearer valid.jwt.token\n',
+        'Bearer valid.jwt.token\r',
+        'Bearer valid.jwt.token\r\n',
+        'Bearer valid.jwt.token\u2028',
+        'Bearer valid.jwt.token\u2029',
         'Bearer valid.jwt.token ',
     ])('rejects malformed authorization header %j', async (header) => {
         const { guard, context, request, verifyAsync, isTokenRevoked } =

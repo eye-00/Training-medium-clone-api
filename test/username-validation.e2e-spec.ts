@@ -99,6 +99,7 @@ describe('Unicode username validation E2E', () => {
         const value = await fixture(username);
         const response = await register(value);
         expect(response.status).toBe(400);
+        expect(response.body.message).toEqual(expect.arrayContaining([expect.any(String)]));
         expect(value.id === undefined).toBe(true);
     }
 
@@ -158,6 +159,7 @@ describe('Unicode username validation E2E', () => {
             .set('Authorization', `Bearer ${token}`)
             .send({ username: tooLong });
         expect(rejected.status).toBe(400);
+        expect(rejected.body.message).toEqual(['username must contain at most 100 Unicode code points']);
         const persisted = await context().db.getRepository(User).findOneByOrFail({
             id: value.id,
             email: value.email,

@@ -53,9 +53,13 @@ Nguồn đo là `test/auth-flow.e2e-spec.ts`, chạy độc lập với **10/10 
 | --- | ---: | ---: | ---: | ---: |
 | `auth.controller.ts` | 100% (3/3) | — (0 nhánh) | 100% (2/2) | 100% (3/3) |
 | `auth.service.ts` | 100% (15/15) | 90% (9/10) | 100% (2/2) | 100% (15/15) |
-| `jwt-auth.guard.ts` | 96,55% (28/29) | 96,29% (26/27) | 100% (3/3) | 96,55% (28/29) |
+| `jwt-auth.guard.ts` | 96,55% (28/29) | 95,65% (22/23) | 100% (3/3) | 96,55% (28/29) |
 | `logout.controller.ts` | 80% (4/5) | 50% (1/2) | 100% (2/2) | 80% (4/5) |
-| Tổng bốn file | 96,15% (50/52) | 92,30% (36/39) | 100% (9/9) | 96,15% (50/52) |
+| Tổng bốn file | 96,15% (50/52) | 91,42% (32/35) | 100% (9/9) | 96,15% (50/52) |
+
+Sau RV-05, cách đọc nhóm Bearer bằng `match?.[1]` làm số nhánh V8
+của guard giảm từ 27 xuống 23. Unit test của hai guard kiểm tra khoảng
+trắng và các ký tự kết thúc dòng LF, CR, CRLF, U+2028 và U+2029.
 
 Trong phạm vi login đã chọn, cả hai giá trị của các điều kiện L1–L4 đều có
 ca E2E chứng minh. V8 báo 100% branch cho `AuthController` theo quy ước
@@ -64,9 +68,9 @@ ma trận điều kiện trả lời hai câu hỏi khác nhau.
 
 ## Kiểm chứng vòng đời E2E
 
-- Full E2E đạt 229/229 test trên 21 suite. Runner tuần tự, các ca concurrency
+- Full E2E sau review đạt 233/233 test trên 21 suite. Runner tuần tự, các ca concurrency
   giữ nguyên các request đồng thời bên trong ca kiểm thử.
-- Full test runner đạt 380/380 test trên 29 file. Build, test typecheck, lint
+- Full test runner đạt 395/395 test trên 29 file. Build, test typecheck, lint
   production, lint phần E2E và `git diff --check` đều đạt.
 - MySQL xác nhận cả 8 bảng ứng dụng rỗng sau các lượt E2E. Bảng `migrations`
   vẫn có 7 bản ghi. Hook `afterEach` kiểm tra trạng thái rỗng sau từng ca.

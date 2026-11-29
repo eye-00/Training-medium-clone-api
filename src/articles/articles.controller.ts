@@ -23,6 +23,7 @@ import {
     ApiNotFoundResponse,
     ApiForbiddenResponse,
     ApiNoContentResponse,
+    ApiPayloadTooLargeResponse,
     ApiServiceUnavailableResponse,
 } from '@nestjs/swagger';
 
@@ -53,6 +54,7 @@ export class ArticlesController {
     @ApiBadRequestResponse({
         description: 'Invalid article data',
     })
+    @ApiPayloadTooLargeResponse({ description: 'JSON request body exceeds 2 MiB.' })
     @ApiUnauthorizedResponse({
         description: 'Missing or invalid access token',
     })
@@ -140,6 +142,7 @@ export class ArticlesController {
     @ApiBadRequestResponse({
         description: 'Invalid update data',
     })
+    @ApiPayloadTooLargeResponse({ description: 'JSON request body exceeds 2 MiB.' })
     @ApiUnauthorizedResponse({
         description: 'Missing or invalid access token',
     })

@@ -145,7 +145,7 @@ describe('Test Application Lifecycle', () => {
         expect(mocks.createNestApplication)
             .toHaveBeenCalledWith({ bodyParser: false });
         expect(mocks.useBodyParser.mock.calls).toEqual([
-            ['json'], ['urlencoded', { extended: true }],
+            ['json', { limit: 2 * 1024 * 1024 }], ['urlencoded', { extended: true }],
         ]);
         expect(mocks.use).toHaveBeenCalledOnce();
 

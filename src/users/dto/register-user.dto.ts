@@ -6,6 +6,7 @@ import {
     MaxLength,
     MinLength,
 } from 'class-validator';
+import { MaxCodePoints } from '../../validation/max-code-points.js';
 
 export class RegisterUserDto {
     @ApiProperty({ description: 'Trimmed and converted to lowercase before email validation; the normalized value is limited to 255 characters.' })
@@ -28,6 +29,7 @@ export class RegisterUserDto {
     @IsString()
     @MinLength(3)
     @MaxLength(100)
+    @MaxCodePoints(100)
     username!: string;
 
     @ApiProperty({ minLength: 8, maxLength: 72, writeOnly: true, description: 'Must also be at most 72 UTF-8 bytes.' })

@@ -15,6 +15,8 @@ import {
     ApiProperty,
     ApiPropertyOptional,
 } from '@nestjs/swagger';
+import { MaxCodePoints } from '../../validation/max-code-points.js';
+import { normalizeTagName } from '../normalize-tag-name.js';
 
 const trimString = ({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value;
@@ -26,6 +28,7 @@ export class UpdateArticleFieldsDto {
     @IsString()
     @MinLength(1)
     @MaxLength(255)
+    @MaxCodePoints(255)
     title?: string;
 
     @ApiPropertyOptional({ description: 'After trimming, 1–1000 characters.' })
@@ -61,6 +64,7 @@ export class UpdateArticleFieldsDto {
     @IsString({ each: true })
     @MinLength(1, { each: true })
     @MaxLength(100, { each: true })
+    @MaxCodePoints(100, { each: true }, normalizeTagName)
     tagList?: string[];
 }
 

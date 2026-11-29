@@ -7,7 +7,6 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { hash } from 'bcryptjs';
-import { length } from 'class-validator';
 import { QueryFailedError, type Repository } from 'typeorm';
 
 import { User } from './entities/user.entity.js';
@@ -16,19 +15,6 @@ import { RegisterResponseDto } from './dto/register-response.dto.js';
 import { PublicUserDto } from './dto/register-response.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { toAvatarUrl } from '../attachments/avatar-url.js';
-
-function normalizeUsername(value: string): string {
-    if (typeof value !== 'string') {
-        throw new BadRequestException('Username must be between 3 and 100 characters');
-    }
-
-    const username = value.trim();
-    if (!length(username, 3, 100) || Array.from(username).length > 100) {
-        throw new BadRequestException('Username must be between 3 and 100 characters');
-    }
-
-    return username;
-}
 
 @Injectable()
 export class UsersService {
@@ -43,7 +29,7 @@ export class UsersService {
         if (Buffer.byteLength(dto.password, 'utf8') > 72) {
             throw new BadRequestException('Password must not exceed 72 bytes');
         }
-        const username = normalizeUsername(dto.username);
+        const username = dto.username.trim();
         const passwordHash = await hash(dto.password, 12);
         const user = this.usersRepository.create({
             id: randomUUID(),
@@ -125,7 +111,7 @@ export class UsersService {
         const updates: Partial<Pick<User, 'username' | 'bio'>> = {};
 
         if (dto.username !== undefined) {
-            updates.username = normalizeUsername(dto.username);
+            updates.username = dto.username.trim();
         }
 
         if (dto.bio !== undefined) {

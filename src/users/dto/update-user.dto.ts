@@ -12,6 +12,7 @@ import {
 } from 'class-validator';
 
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { MaxCodePoints } from '../../validation/max-code-points.js';
 
 export class UpdateUserDto {
     @ApiPropertyOptional({
@@ -27,6 +28,7 @@ export class UpdateUserDto {
     @IsString()
     @MinLength(3)
     @MaxLength(100)
+    @MaxCodePoints(100)
     username?: string;
 
     @ApiPropertyOptional({
