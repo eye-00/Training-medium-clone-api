@@ -1,8 +1,10 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException, ValidationPipe } from '@nestjs/common';
 import { compare } from 'bcryptjs';
 import { User } from './entities/user.entity.js';
 import { QueryFailedError, type Repository } from 'typeorm';
 import { UsersService } from './users.service.js';
+import { RegisterUserDto } from './dto/register-user.dto.js';
+import { UpdateUserDto } from './dto/update-user.dto.js';
 
 function createTestContext() {
     const insert = vi.fn().mockResolvedValue(undefined);
@@ -25,10 +27,26 @@ const validDto = {
     password: 'ExamplePassword00!',
 }
 
+const pipe = new ValidationPipe({
+    transform: true,
+    whitelist: true,
+    forbidNonWhitelisted: true,
+});
+
+async function registerWithUsername(service: UsersService, username: string) {
+    const dto = await pipe.transform({ ...validDto, username }, { type: 'body', metatype: RegisterUserDto }) as RegisterUserDto;
+    return service.register(dto);
+}
+
+async function updateWithUsername(service: UsersService, userId: string, username: string) {
+    const dto = await pipe.transform({ username }, { type: 'body', metatype: UpdateUserDto }) as UpdateUserDto;
+    return service.updateProfile(userId, dto);
+}
+
 describe('UsersService.register', () => {
     it('creates a user with normalized email and hashed password', async () => {
         const { service, create, insert } = createTestContext();
-        const result = await service.register(validDto);
+        const result = await service.register({ ...validDto, username: ' test_user ' });
         expect(insert).toHaveBeenCalledOnce();
         const savedUser = create.mock.calls[0][0];
         expect(savedUser.id).toEqual(expect.any(String));
@@ -58,6 +76,40 @@ describe('UsersService.register', () => {
         ).rejects.toBeInstanceOf(BadRequestException);
 
         expect(insert).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['two ASCII characters', 'a'.repeat(2)],
+        ['101 ASCII characters', 'a'.repeat(101)],
+        ['two emoji', '😀'.repeat(2)],
+        ['101 emoji', '😀'.repeat(101)],
+        ['two variation sequences', '✈️'.repeat(2)],
+        ['51 variation sequences', '✈️'.repeat(51)],
+        ['100 variation sequences', '✈️'.repeat(100)],
+    ])('rejects username with %s without inserting', async (_label, username) => {
+        const { service, insert } = createTestContext();
+
+        await expect(registerWithUsername(service, username))
+            .rejects.toBeInstanceOf(BadRequestException);
+        expect(insert).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['three ASCII characters', 'a'.repeat(3)],
+        ['100 ASCII characters', 'a'.repeat(100)],
+        ['three emoji', '😀'.repeat(3)],
+        ['50 emoji', '😀'.repeat(50)],
+        ['51 emoji', '😀'.repeat(51)],
+        ['100 emoji', '😀'.repeat(100)],
+        ['three variation sequences', '✈️'.repeat(3)],
+        ['50 variation sequences', '✈️'.repeat(50)],
+    ])('accepts username with %s', async (_label, username) => {
+        const { service, insert } = createTestContext();
+
+        const result = await registerWithUsername(service, username);
+
+        expect(result.user.username).toBe(username);
+        expect(insert).toHaveBeenCalledOnce();
     });
 
     it('returns ConflictException for duplicate database keys', async () => {
@@ -136,12 +188,36 @@ function createProfileTestContext() {
 }
 
 describe('UsersService.updateProfile', () => {
+    it.each([
+        ['two emoji', '😀'.repeat(2)],
+        ['51 variation sequences', '✈️'.repeat(51)],
+        ['100 variation sequences', '✈️'.repeat(100)],
+    ])('rejects username with %s without updating', async (_label, username) => {
+        const { service, user, update } = createProfileTestContext();
+
+        await expect(updateWithUsername(service, user.id, username))
+            .rejects.toBeInstanceOf(BadRequestException);
+        expect(update).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['100 emoji', '😀'.repeat(100)],
+        ['50 variation sequences', '✈️'.repeat(50)],
+    ])('accepts username with %s', async (_label, username) => {
+        const { service, user, update } = createProfileTestContext();
+
+        const result = await updateWithUsername(service, user.id, username);
+
+        expect(result.username).toBe(username);
+        expect(update).toHaveBeenCalledOnce();
+    });
+
     it('updates username without changing bio', async () => {
         const { service, user, update } =
             createProfileTestContext();
 
         const result = await service.updateProfile(user.id, {
-            username: 'new_username',
+            username: ' new_username ',
         });
 
         expect(update).toHaveBeenCalledWith(

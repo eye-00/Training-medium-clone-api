@@ -1,11 +1,19 @@
 import {
-    type INestApplication,
-    ValidationPipe,
-} from '@nestjs/common';
-import { Test } from '@nestjs/testing';
+    createTestApp,
+    closeTestApp,
+    type TestAppContext,
+} from './helpers/test-app.helper.js';
+
+import {
+    registerUserFixture,
+} from './helpers/user-fixture.helper.js';
+
+import {
+    makeUniqueTag,
+} from './helpers/article-fixture.helper.js';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
-import { DataSource, In } from 'typeorm';
+import { In } from 'typeorm';
 import {
     afterAll,
     beforeAll,
@@ -14,118 +22,36 @@ import {
     it,
 } from 'vitest';
 
-import { User } from '../src/users/entities/user.entity.js';
 import { Article } from '../src/articles/entities/article.entity.js';
 import { Tag } from '../src/articles/entities/tag.entity.js';
 import { ArticleTag } from '../src/articles/entities/article-tag.entity.js';
+import { JSON_BODY_LIMIT_BYTES } from '../src/config/body-parser.js';
 
 describe('Article Create E2E', () => {
-    let app: INestApplication | undefined;
-    let databaseVerified = false;
 
-    const createdUsers: Array<{ id: string; email: string }> = [];
-    const createdTags = new Set<string>();
-    const suiteSuffix = randomUUID().replaceAll('-', '').slice(0, 8);
-    const password = 'ExamplePass123!';
+    let testApp: TestAppContext | undefined;
+
 
     beforeAll(async () => {
-        const env = process.env;
-
-        if (
-            env.NODE_ENV !== 'test' ||
-            env.DB_HOST !== '127.0.0.1' ||
-            env.DB_PORT !== '3307' ||
-            env.DB_DATABASE !== 'medium_clone_test' ||
-            env.DB_USERNAME !== 'medium_test_user' ||
-            env.REDIS_URL !== 'redis://127.0.0.1:6380' ||
-            !env.DB_TEST_SERVER_UUID
-        ) {
-            throw new Error('Unsafe E2E environment');
-        }
-
-        const { AppModule } = await import('../src/app.module.js');
-        const moduleRef = await Test.createTestingModule({
-            imports: [AppModule],
-        }).compile();
-
-        app = moduleRef.createNestApplication();
-        app.setGlobalPrefix('api');
-        app.useGlobalPipes(
-            new ValidationPipe({
-                whitelist: true,
-                forbidNonWhitelisted: true,
-                transform: true,
-            }),
-        );
-
-        await app.init();
-
-        const rows = (await app.get(DataSource).query(`
-            SELECT
-                DATABASE() AS db,
-                CURRENT_USER() AS dbUser,
-                @@server_uuid AS serverUuid
-        `)) as Array<{
-            db: string;
-            dbUser: string;
-            serverUuid: string;
-        }>;
-
-        const identity = rows[0];
-
-        if (
-            identity?.db !== 'medium_clone_test' ||
-            !identity.dbUser.startsWith('medium_test_user@') ||
-            identity.serverUuid !== env.DB_TEST_SERVER_UUID
-        ) {
-            throw new Error('E2E database identity verification failed');
-        }
-
-        databaseVerified = true;
-    }, 25000);
+        testApp = await createTestApp();
+    });
 
     afterAll(async () => {
-        if (!app) return;
+        if (testApp) await closeTestApp(testApp);
+    });
 
-        try {
-            if (databaseVerified) {
-                const db = app.get(DataSource);
-
-                // Only remove users registered by this suite.
-                // Their article records and relationships cascade.
-                for (const user of createdUsers) {
-                    await db.getRepository(User).delete({
-                        id: user.id,
-                        email: user.email,
-                    });
-                }
-
-                // Only remove uniquely generated tags from this suite.
-                if (createdTags.size > 0) {
-                    await db.getRepository(Tag).delete({
-                        name: In([...createdTags]),
-                    });
-                }
-            }
-        } finally {
-            await app.close();
-        }
-    }, 20000);
-
-    function context() {
-        if (!app || !databaseVerified) {
+    function context(): TestAppContext {
+        if (!testApp) {
             throw new Error('Test app is not ready');
         }
-        return {
-            server: app.getHttpServer(),
-            db: app.get(DataSource),
-        };
+
+        return testApp;
     }
 
     function makeTag(prefix: string): string {
-        const value = `${prefix}_${suiteSuffix}_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
-        createdTags.add(value);
-        return value;
+        return makeUniqueTag(
+            prefix,
+        );
     }
 
     function makePayload(tagList: string[]) {
@@ -139,31 +65,20 @@ describe('Article Create E2E', () => {
         };
     }
 
+
     async function registerAuthor() {
-        const { server } = context();
-        const identity = `${suiteSuffix}_${randomUUID().replaceAll('-', '').slice(0, 6)}`;
-        const email = `e2e-article-${identity}@example.com`;
-        const username = `article_${identity}`;
-
-        const registered = await request(server)
-            .post('/api/users')
-            .send({ email, username, password })
-            .expect(201);
-
-        const userId = registered.body.user.id as string;
-        createdUsers.push({ id: userId, email });
-
-        const login = await request(server)
-            .post('/api/users/login')
-            .send({ email, password })
-            .expect(200);
+        const user = await registerUserFixture(
+            context(),
+            { prefix: 'article' },
+        );
 
         return {
-            userId,
-            username,
-            authorization: `Bearer ${login.body.accessToken as string}`,
+            userId: user.id,
+            username: user.username,
+            authorization: user.authorization,
         };
     }
+
 
     async function createArticle(
         authorization: string,
@@ -193,16 +108,73 @@ describe('Article Create E2E', () => {
             .expect(401);
     });
 
+    it('creates a 100,000-character Vietnamese body and preserves it in MySQL', async () => {
+        const author = await registerAuthor();
+        const payload = makePayload([]);
+        payload.article.body = 'ệ'.repeat(100_000);
+        expect(Buffer.byteLength(JSON.stringify(payload), 'utf8')).toBeGreaterThan(100 * 1024);
+
+        const response = await createArticle(author.authorization, payload);
+        expect(response.body.article.body).toBe(payload.article.body);
+        const saved = await context().db.getRepository(Article).findOneByOrFail({ authorId: author.userId });
+        expect(saved.body).toBe(payload.article.body);
+    });
+
+    it('rejects a body over the DTO limit that still fits the JSON parser', async () => {
+        const author = await registerAuthor();
+        const payload = makePayload([]);
+        payload.article.body = 'ệ'.repeat(100_001);
+        expect(Buffer.byteLength(JSON.stringify(payload), 'utf8')).toBeLessThan(JSON_BODY_LIMIT_BYTES);
+
+        const response = await request(context().server).post('/api/articles')
+            .set('Authorization', author.authorization).send(payload).expect(400);
+        expect(response.body.message).toEqual(['article.body must be shorter than or equal to 100000 characters']);
+        expect(await context().db.getRepository(Article).existsBy({ authorId: author.userId })).toBe(false);
+    });
+
+    it('rejects a JSON request one byte over the parser limit', async () => {
+        const author = await registerAuthor();
+        const payload = makePayload([]);
+        payload.article.body = '';
+        const overhead = Buffer.byteLength(JSON.stringify(payload), 'utf8');
+        payload.article.body = 'a'.repeat(JSON_BODY_LIMIT_BYTES + 1 - overhead);
+
+        await request(context().server).post('/api/articles')
+            .set('Authorization', author.authorization).send(payload).expect(413);
+        expect(await context().db.getRepository(Article).existsBy({ authorId: author.userId })).toBe(false);
+    });
+
+    it('returns a fixed HTTP 400 for malformed article JSON', async () => {
+        const author = await registerAuthor();
+        const response = await request(context().server).post('/api/articles')
+            .set('Authorization', author.authorization).type('json')
+            .send('{"article":{"body":SYNTHETIC_PARSE_MARKER}}').expect(400);
+
+        expect(response.body).toEqual({
+            statusCode: 400, message: 'Invalid JSON payload', error: 'Bad Request',
+        });
+        expect(await context().db.getRepository(Article).existsBy({ authorId: author.userId })).toBe(false);
+    });
+
     it('rejects malformed create input without persisting an article', async () => {
         const { server, db } = context();
         const author = await registerAuthor();
-        const payload = makePayload([]);
+        const tag = makeTag('invalid');
+        const payload = makePayload([tag]);
 
         await request(server)
             .post('/api/articles')
             .set('Authorization', author.authorization)
             .send({})
             .expect(400);
+
+        for (const invalidArticle of [null, [], { ...payload.article, extra: true }]) {
+            await request(server)
+                .post('/api/articles')
+                .set('Authorization', author.authorization)
+                .send({ article: invalidArticle })
+                .expect(400);
+        }
 
         await request(server)
             .post('/api/articles')
@@ -219,7 +191,27 @@ describe('Article Create E2E', () => {
         expect(await db.getRepository(Article).countBy({
             authorId: author.userId,
         })).toBe(0);
+        expect(await db.getRepository(Tag).countBy({ name: tag })).toBe(0);
     });
+
+    it('round-trips a slug when truncation crosses a supplementary character', async () => {
+        const { server, db } = context();
+        const author = await registerAuthor();
+        const title = 'a'.repeat(179) + '𠀀';
+        const payload = makePayload([]);
+        payload.article.title = title;
+
+        const created = await createArticle(author.authorization, payload);
+        const slug = created.body.article.slug as string;
+        const saved = await db.getRepository(Article).findOneByOrFail({ slug });
+        expect(saved.title).toBe(title);
+        expect(slug).toBe(`${'a'.repeat(179)}-${saved.id}`);
+        expect(() => encodeURIComponent(slug)).not.toThrow();
+        const response = await request(server)
+            .get(`/api/articles/${encodeURIComponent(slug)}`).expect(200);
+        expect(response.body.article.slug).toBe(slug);
+        expect(response.body.article.title).toBe(title);
+    }, 30000);
 
     it('persists a created article and normalized tag relationships', async () => {
         const { server, db } = context();
@@ -282,9 +274,11 @@ describe('Article Create E2E', () => {
             .toEqual(detail.body.article.tagList);
     });
 
-    it('allows anonymous and authenticated article reads', async () => {
+    it('returns only public author fields to anonymous and authenticated readers', async () => {
         const { server } = context();
         const author = await registerAuthor();
+        const viewer = await registerAuthor();
+        expect(viewer.userId).not.toBe(author.userId);
         const tagA = makeTag('backend');
         const tagB = makeTag('nestjs');
         const payload = makePayload([tagA, tagB]);
@@ -310,13 +304,37 @@ describe('Article Create E2E', () => {
             },
         });
 
+        expect(Object.keys(publicRead.body.article.author).sort()).toEqual([
+            'bio', 'following', 'image', 'username',
+        ]);
+        expect(publicRead.body.article.author).toEqual({
+            username: author.username,
+            bio: null,
+            image: null,
+            following: false,
+        });
+
+        await request(server)
+            .post(`/api/profiles/${author.username}/follow`)
+            .set('Authorization', viewer.authorization)
+            .expect(200);
+
         const authenticatedRead = await request(server)
             .get(`/api/articles/${slug}`)
-            .set('Authorization', author.authorization)
+            .set('Authorization', viewer.authorization)
             .expect(200);
 
         expect(authenticatedRead.body.article.slug).toBe(slug);
         expect(authenticatedRead.body.article.favorited).toBe(false);
+        expect(Object.keys(authenticatedRead.body.article.author).sort()).toEqual([
+            'bio', 'following', 'image', 'username',
+        ]);
+        expect(authenticatedRead.body.article.author).toEqual({
+            username: author.username,
+            bio: null,
+            image: null,
+            following: true,
+        });
     });
 
     it('rejects an invalid JWT on a public article endpoint', async () => {

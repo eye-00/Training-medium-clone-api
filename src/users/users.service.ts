@@ -15,6 +15,7 @@ import { RegisterResponseDto } from './dto/register-response.dto.js';
 import { PublicUserDto } from './dto/register-response.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { toAvatarUrl } from '../attachments/avatar-url.js';
+
 @Injectable()
 export class UsersService {
     constructor(
@@ -25,13 +26,10 @@ export class UsersService {
         dto: RegisterUserDto,
     ): Promise<RegisterResponseDto> {
         const email = dto.email.trim().toLowerCase();
-        const username = dto.username.trim();
         if (Buffer.byteLength(dto.password, 'utf8') > 72) {
             throw new BadRequestException('Password must not exceed 72 bytes');
         }
-        if (username.length < 3 || username.length > 100) {
-            throw new BadRequestException('Username must be between 3 and 100 characters');
-        }
+        const username = dto.username.trim();
         const passwordHash = await hash(dto.password, 12);
         const user = this.usersRepository.create({
             id: randomUUID(),
@@ -113,7 +111,7 @@ export class UsersService {
         const updates: Partial<Pick<User, 'username' | 'bio'>> = {};
 
         if (dto.username !== undefined) {
-            updates.username = dto.username;
+            updates.username = dto.username.trim();
         }
 
         if (dto.bio !== undefined) {

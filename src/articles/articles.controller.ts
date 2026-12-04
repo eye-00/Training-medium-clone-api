@@ -23,6 +23,8 @@ import {
     ApiNotFoundResponse,
     ApiForbiddenResponse,
     ApiNoContentResponse,
+    ApiPayloadTooLargeResponse,
+    ApiServiceUnavailableResponse,
 } from '@nestjs/swagger';
 
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -38,6 +40,7 @@ import { ListArticlesQueryDto } from './dto/list-articles-query.dto.js';
 import { ArticlesResponseDto } from './dto/articles-response.dto.js';
 import { FeedArticlesQueryDto } from './dto/feed-articles-query.dto.js';
 @ApiTags('Articles')
+@ApiServiceUnavailableResponse({ description: 'Token revocation check is unavailable when authentication is required or supplied.' })
 @Controller('articles')
 export class ArticlesController {
     constructor(
@@ -51,6 +54,7 @@ export class ArticlesController {
     @ApiBadRequestResponse({
         description: 'Invalid article data',
     })
+    @ApiPayloadTooLargeResponse({ description: 'JSON request body exceeds 2 MiB.' })
     @ApiUnauthorizedResponse({
         description: 'Missing or invalid access token',
     })
@@ -138,6 +142,7 @@ export class ArticlesController {
     @ApiBadRequestResponse({
         description: 'Invalid update data',
     })
+    @ApiPayloadTooLargeResponse({ description: 'JSON request body exceeds 2 MiB.' })
     @ApiUnauthorizedResponse({
         description: 'Missing or invalid access token',
     })

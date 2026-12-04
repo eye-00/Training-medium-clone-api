@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createClient } from 'redis';
+import { safeSystemErrorDetails } from '../logging/safe-system-error.js';
 
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
@@ -25,8 +26,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
                 },
             },
         });
-        this.client.on('error', (err: Error) => {
-            this.logger.error(`Redis error: ${err.message}`);
+        this.client.on('error', (error: unknown) => {
+            this.logError('Redis client error', error);
         });
     }
     async onModuleInit(): Promise<void> {
@@ -56,7 +57,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
             );
 
             return exists === 1;
-        } catch {
+        } catch (error: unknown) {
+            this.logError('Redis token revocation lookup failed', error);
             throw new ServiceUnavailableException(
                 'Authentication service temporarily unavailable',
             );
@@ -92,12 +94,16 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
             if (result !== 'OK') {
                 throw new Error('Token revocation was not confirmed');
             }
-        } catch {
+        } catch (error: unknown) {
+            this.logError('Redis token revocation write failed', error);
             throw new ServiceUnavailableException(
                 'Authentication service temporarily unavailable',
             );
         }
     }
 
-
+    private logError(label: string, error: unknown): void {
+        const details = safeSystemErrorDetails(error);
+        this.logger.error(details ? `${label}: ${details}` : label);
+    }
 }

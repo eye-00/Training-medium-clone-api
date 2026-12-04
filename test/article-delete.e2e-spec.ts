@@ -1,11 +1,20 @@
 import {
-    type INestApplication,
-    ValidationPipe,
-} from '@nestjs/common';
-import { Test } from '@nestjs/testing';
+    createTestApp,
+    closeTestApp,
+    type TestAppContext,
+} from './helpers/test-app.helper.js';
+
+import {
+    registerUserFixture,
+} from './helpers/user-fixture.helper.js';
+
+import {
+    seedTagFixture,
+    createArticleFixture,
+} from './helpers/article-fixture.helper.js';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
-import { DataSource, In } from 'typeorm';
+import { In } from 'typeorm';
 import {
     afterAll,
     beforeAll,
@@ -21,166 +30,69 @@ import { ArticleTag } from '../src/articles/entities/article-tag.entity.js';
 
 import { ArticleFavorite } from '../src/articles/entities/article-favorite.entity.js';
 
-describe('Article Delete E2E', () => {
-    let app: INestApplication | undefined;
-    let databaseVerified = false;
 
-    const createdUsers: Array<{ id: string; email: string }> = [];
-    const createdTags = new Set<string>();
-    const suiteSuffix = randomUUID().replaceAll('-', '').slice(0, 8);
-    const password = 'ExamplePass123!';
+describe('Article Delete E2E', () => {
+
+    let testApp: TestAppContext | undefined;
+
 
     beforeAll(async () => {
-        const env = process.env;
-
-        if (
-            env.NODE_ENV !== 'test' ||
-            env.DB_HOST !== '127.0.0.1' ||
-            env.DB_PORT !== '3307' ||
-            env.DB_DATABASE !== 'medium_clone_test' ||
-            env.DB_USERNAME !== 'medium_test_user' ||
-            env.REDIS_URL !== 'redis://127.0.0.1:6380' ||
-            !env.DB_TEST_SERVER_UUID
-        ) {
-            throw new Error('Unsafe E2E environment');
-        }
-
-        const { AppModule } = await import('../src/app.module.js');
-        const moduleRef = await Test.createTestingModule({
-            imports: [AppModule],
-        }).compile();
-
-        app = moduleRef.createNestApplication();
-        app.setGlobalPrefix('api');
-        app.useGlobalPipes(
-            new ValidationPipe({
-                whitelist: true,
-                forbidNonWhitelisted: true,
-                transform: true,
-            }),
-        );
-
-        await app.init();
-
-        const rows = (await app.get(DataSource).query(`
-            SELECT
-                DATABASE() AS db,
-                CURRENT_USER() AS dbUser,
-                @@server_uuid AS serverUuid
-        `)) as Array<{
-            db: string;
-            dbUser: string;
-            serverUuid: string;
-        }>;
-
-        const identity = rows[0];
-
-        if (
-            identity?.db !== 'medium_clone_test' ||
-            !identity.dbUser.startsWith('medium_test_user@') ||
-            identity.serverUuid !== env.DB_TEST_SERVER_UUID
-        ) {
-            throw new Error('E2E database identity verification failed');
-        }
-
-        databaseVerified = true;
-    }, 25000);
+        testApp = await createTestApp();
+    });
 
     afterAll(async () => {
-        if (!app) return;
+        if (testApp) await closeTestApp(testApp);
+    });
 
-        try {
-            if (databaseVerified) {
-                const db = app.get(DataSource);
-
-                // Only remove users registered by this suite.
-                // Their article records and relationships cascade.
-                for (const user of createdUsers) {
-                    await db.getRepository(User).delete({
-                        id: user.id,
-                        email: user.email,
-                    });
-                }
-
-                // Only remove uniquely generated tags from this suite.
-                if (createdTags.size > 0) {
-                    await db.getRepository(Tag).delete({
-                        name: In([...createdTags]),
-                    });
-                }
-            }
-        } finally {
-            await app.close();
-        }
-    }, 20000);
-
-    function context() {
-        if (!app || !databaseVerified) {
+    function context(): TestAppContext {
+        if (!testApp) {
             throw new Error('Test app is not ready');
         }
-        return {
-            server: app.getHttpServer(),
-            db: app.get(DataSource),
-        };
+
+        return testApp;
     }
 
-    function makeTag(prefix: string): string {
-        const value = `${prefix}_${suiteSuffix}_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
-        createdTags.add(value);
-        return value;
+    async function makeTag(prefix: string): Promise<string> {
+        const name = `${prefix}_${randomUUID().replaceAll('-', '')}`;
+        const { db } = context();
+        return seedTagFixture(db, name);
     }
 
-    async function registerUser() {
-        const { server } = context();
-        const identity = `${suiteSuffix}_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
-        const username = `del_${identity}`;
-        const email = `${username}@example.com`;
-        const registration = await request(server)
-            .post('/api/users')
-            .send({ email, username, password })
-            .expect(201);
 
-        const id = registration.body.user.id as string;
-        createdUsers.push({ id, email });
-
-        const login = await request(server)
-            .post('/api/users/login')
-            .send({ email, password })
-            .expect(200);
-
-        return {
-            id,
-            authorization: `Bearer ${login.body.accessToken as string}`,
-        };
+    function registerUser() {
+        return registerUserFixture(
+            context(),
+            { prefix: 'del' },
+        );
     }
+
 
     async function createArticle(
         authorization: string,
         title: string,
         tagList: string[],
     ) {
-        const { server, db } = context();
-        const response = await request(server)
-            .post('/api/articles')
-            .set('Authorization', authorization)
-            .send({
-                article: {
+        const { saved } =
+            await createArticleFixture(
+                context(),
+                authorization,
+                {
                     title,
                     description: `Description of ${title}`,
                     body: `Body of ${title}`,
                     tagList,
                 },
-            })
-            .expect(201);
-        const slug = response.body.article.slug as string;
-        return db.getRepository(Article).findOneByOrFail({ slug });
+            );
+
+        return saved;
     }
+
 
     async function fixture() {
         const { server, db } = context();
         const owner = await registerUser();
-        const oldTag = makeTag('delete_old');
-        const sharedTag = makeTag('delete_shared');
+        const oldTag = await makeTag('delete_old');
+        const sharedTag = await makeTag('delete_shared');
         const article = await createArticle(
             owner.authorization,
             'Article to delete',
